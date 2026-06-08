@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Автобусы и пассажиры</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+
+        .panel {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            z-index: 1000;
+            background: rgba(255,255,255,0.95);
+            padding: 14px;
+            border-radius: 12px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+            min-width: 180px;
+        }
+
+        .panel div {
+            margin-bottom: 6px;
+            font-weight: bold;
+        }
+
+        input {
+            padding: 8px;
+            margin-top: 3px;
+            width: 110px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+        }
+
+        button {
+            margin-top: 8px;
+            padding: 8px 12px;
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            background: #4CAF50;
+            color: white;
+            transition: background 0.2s;
+        }
+
+        button.stop {
+            background: #f44336;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        #status {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #333;
+            min-height: 20px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="panel">
+    <div>Маршрут:</div>
+    <input id="route" type="text" placeholder="57" />
+
+    <button onclick="activatePassenger()">🚶 Иду на остановку</button>
+    <button class="stop" onclick="stopTracking()">⏹ Остановить</button>
+
+    <div id="status">Ожидание геолокации…</div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+    // ========== Карта ==========
+    const map = L.map('map').setView([55.751244, 37.618423], 13);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19
+    }).addTo(map);
+
+    // ========== Переменные ==========
+    let myMarker = null;
+    let watchId = null;
+    let currentRoute = '';
+
+    const statusEl = document.getElementById('status');
+
+    // ========== Геолокация ==========
+    function startGeolocation() {
+        // Проверка поддержки
+        if (!navigator.geolocation) {
+            statusEl.textContent = '❌ Геолокация не поддерживается браузером';
+            return;
+        }
+
+        statusEl.textContent = '📍 Поиск местоположения…';
+
+        // Запуск отслеживания
+        watchId = navigator.geolocation.watchPosition(
+            (position) => {
+                const lat = position.coords.latitude;
+                const lng = position.coords.longitude;
+
+                if (myMarker === null) {
+                    myMarker = L.marker([lat, lng])
+                        .addTo(map)
+                        .bindPopup('Вы здесь');
+                    map.setView([lat, lng], 15);
+                } else {
+                    myMarker.setLatLng([lat, lng]);
+                }
+
+                statusEl.textContent = '✅ Местоположение обновлено';
+            },
+            (error) => {
+                let msg = '❌ Ошибка: ';
+                switch(error.code) {
+                    case error.PERMISSION_DENIED:
+                        msg += 'доступ к геолокации запрещён. Разрешите в настройках браузера.';
+                        break;
+                    case error.POSITION_UNAVAILABLE:
+                        msg += 'информация о местоположении недоступна.';
+                        break;
+                    case error.TIMEOUT:
+                        msg += 'время запроса истекло.';
+                        break;
+                    default:
+                        msg += 'неизвестная ошибка.';
+                }
+                statusEl.textContent = msg;
+            },
+            {
+                enableHighAccuracy: true,
+                maximumAge: 5000,
+                timeout: 10000
+            }
+        );
+    }
+
+    // ========== Остановка отслеживания ==========
+    function stopTracking() {
+        if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+            statusEl.textContent = '⏸ Отслеживание остановлено';
+        }
+    }
+
+    // ========== Активация пассажира ==========
+    function activatePassenger() {
+        const routeInput = document.getElementById('route');
+        currentRoute = routeInput.value.trim();
+
+        if (currentRoute === '') {
+            statusEl.textContent = '⚠ Введите номер маршрута';
+            return;
+        }
+
+        if (myMarker === null) {
+            statusEl.textContent = '⚠ Сначала дождитесь определения местоположения';
+            return;
+        }
+
+        myMarker.bindPopup(
+            `<b>🚶 Пассажир</b><br>Маршрут: ${currentRoute}`
+        ).openPopup();
+
+        statusEl.textContent = `🚶 Вы пассажир маршрута №${currentRoute}`;
+    }
+
+    // ========== Старт ==========
+    startGeolocation();
+</script>
+
+</body>
+</html>
