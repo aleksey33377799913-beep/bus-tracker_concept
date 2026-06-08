@@ -5,191 +5,241 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Автобусы и пассажиры</title>
 
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Вставьте свой API-ключ в параметр apikey -->
+    <script src="https://api-maps.yandex.ru/2.1/?lang=ru_RU&apikey=ВАШ_API_КЛЮЧ"></script>
 
     <style>
-        html, body {
+        body {
             margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
             font-family: Arial, sans-serif;
+            background: #f4f4f4;
         }
 
-        #map {
-            width: 100%;
-            height: 100%;
+        .screen {
+            display: none;
+            height: 100vh;
+            position: relative;
+        }
+
+        .active {
+            display: block;
+        }
+
+        .center {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        .roleBtn {
+            width: 280px;
+            padding: 20px;
+            margin: 15px;
+            font-size: 24px;
+            border: none;
+            border-radius: 15px;
+            cursor: pointer;
+        }
+
+        .passenger {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .driver {
+            background: #2196F3;
+            color: white;
         }
 
         .panel {
             position: absolute;
-            top: 15px;
-            left: 15px;
             z-index: 1000;
-            background: rgba(255,255,255,0.95);
-            padding: 14px;
+            top: 10px;
+            left: 10px;
+            background: white;
+            padding: 15px;
             border-radius: 12px;
-            box-shadow: 0 2px 12px rgba(0,0,0,0.2);
-            min-width: 180px;
-        }
-
-        .panel div {
-            margin-bottom: 6px;
-            font-weight: bold;
+            box-shadow: 0 0 10px rgba(0,0,0,0.2);
+            max-width: 260px;
         }
 
         input {
-            padding: 8px;
-            margin-top: 3px;
-            width: 110px;
-            border: 1px solid #ccc;
-            border-radius: 6px;
+            width: 100%;
+            padding: 10px;
+            margin-top: 10px;
+            box-sizing: border-box;
         }
 
-        button {
-            margin-top: 8px;
-            padding: 8px 12px;
-            cursor: pointer;
+        .actionBtn {
+            margin-top: 10px;
+            width: 100%;
+            padding: 10px;
             border: none;
-            border-radius: 6px;
-            font-weight: bold;
+            border-radius: 8px;
             background: #4CAF50;
             color: white;
-            transition: background 0.2s;
+            cursor: pointer;
         }
 
-        button.stop {
-            background: #f44336;
-        }
-
-        button:hover {
-            opacity: 0.9;
-        }
-
-        #status {
+        .status {
             margin-top: 10px;
             font-size: 13px;
             color: #333;
-            min-height: 20px;
+            word-wrap: break-word;
+        }
+
+        #map, #mapDriver {
+            width: 100%;
+            height: 100vh;
         }
     </style>
 </head>
 <body>
 
-<div class="panel">
-    <div>Маршрут:</div>
-    <input id="route" type="text" placeholder="57" />
-
-    <button onclick="activatePassenger()">🚶 Иду на остановку</button>
-    <button class="stop" onclick="stopTracking()">⏹ Остановить</button>
-
-    <div id="status">Ожидание геолокации…</div>
+<!-- ========== Экран выбора роли ========== -->
+<div id="roleScreen" class="screen active">
+    <div class="center">
+        <h1>Кто вы?</h1>
+        <button class="roleBtn passenger" onclick="showPassenger()">🧍 Я пассажир</button>
+        <button class="roleBtn driver" onclick="showDriver()">🚌 Я водитель</button>
+    </div>
 </div>
 
-<div id="map"></div>
+<!-- ========== Экран пассажира ========== -->
+<div id="passengerScreen" class="screen">
+    <div class="panel">
+        <h3>Пассажир</h3>
+        <input id="busNumber" type="text" placeholder="Номер автобуса">
+        <button class="actionBtn" onclick="activatePassenger()">📍 Жду автобус</button>
+        <div id="passengerStatus" class="status"></div>
+    </div>
+    <div id="map"></div>
+</div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- ========== Экран водителя ========== -->
+<div id="driverScreen" class="screen">
+    <div class="panel">
+        <h3>Водитель</h3>
+        <input id="driverBus" type="text" placeholder="Ваш маршрут">
+        <button class="actionBtn" onclick="loadPassengers()">Показать пассажиров</button>
+        <div id="driverStatus" class="status"></div>
+    </div>
+    <div id="mapDriver"></div>
+</div>
 
 <script>
-    // ========== Карта ==========
-    const map = L.map('map').setView([55.751244, 37.618423], 13);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19
-    }).addTo(map);
+    let passengerMap = null;
+    let driverMap = null;
+    let currentPassengerMarker = null;
 
-    // ========== Переменные ==========
-    let myMarker = null;
-    let watchId = null;
-    let currentRoute = '';
+    // ---------- Переходы между экранами ----------
+    function showPassenger() {
+        document.getElementById("roleScreen").classList.remove("active");
+        document.getElementById("passengerScreen").classList.add("active");
 
-    const statusEl = document.getElementById('status');
+        ymaps.ready(function () {
+            if (!passengerMap) {
+                passengerMap = new ymaps.Map("map", {
+                    center: [55.751244, 37.618423],
+                    zoom: 12
+                });
+            } else {
+                passengerMap.container.fitToViewport();
+            }
+        });
+    }
 
-    // ========== Геолокация ==========
-    function startGeolocation() {
-        // Проверка поддержки
-        if (!navigator.geolocation) {
-            statusEl.textContent = '❌ Геолокация не поддерживается браузером';
+    function showDriver() {
+        document.getElementById("roleScreen").classList.remove("active");
+        document.getElementById("driverScreen").classList.add("active");
+
+        ymaps.ready(function () {
+            if (!driverMap) {
+                driverMap = new ymaps.Map("mapDriver", {
+                    center: [55.751244, 37.618423],
+                    zoom: 12
+                });
+            } else {
+                driverMap.container.fitToViewport();
+            }
+        });
+    }
+
+    // ---------- Пассажир ----------
+    function activatePassenger() {
+        const statusEl = document.getElementById("passengerStatus");
+        const busNumber = document.getElementById("busNumber").value.trim();
+
+        if (!busNumber) {
+            statusEl.textContent = "⚠️ Введите номер автобуса";
             return;
         }
 
-        statusEl.textContent = '📍 Поиск местоположения…';
+        if (!navigator.geolocation) {
+            statusEl.textContent = "❌ Геолокация не поддерживается вашим браузером";
+            return;
+        }
 
-        // Запуск отслеживания
-        watchId = navigator.geolocation.watchPosition(
-            (position) => {
-                const lat = position.coords.latitude;
-                const lng = position.coords.longitude;
+        statusEl.textContent = "📍 Определяем местоположение…";
 
-                if (myMarker === null) {
-                    myMarker = L.marker([lat, lng])
-                        .addTo(map)
-                        .bindPopup('Вы здесь');
-                    map.setView([lat, lng], 15);
-                } else {
-                    myMarker.setLatLng([lat, lng]);
+        navigator.geolocation.getCurrentPosition(
+            function (pos) {
+                const lat = pos.coords.latitude;
+                const lon = pos.coords.longitude;
+
+                if (currentPassengerMarker) {
+                    passengerMap.geoObjects.remove(currentPassengerMarker);
                 }
 
-                statusEl.textContent = '✅ Местоположение обновлено';
+                currentPassengerMarker = new ymaps.Placemark([lat, lon], {
+                    balloonContent: `🚶 Пассажир ждёт автобус №${busNumber}`
+                });
+
+                passengerMap.geoObjects.add(currentPassengerMarker);
+                passengerMap.setCenter([lat, lon], 15);
+
+                statusEl.textContent = `✅ Вы отмечены на карте (автобус №${busNumber})`;
             },
-            (error) => {
-                let msg = '❌ Ошибка: ';
-                switch(error.code) {
+            function (error) {
+                let msg = "❌ Ошибка: ";
+                switch (error.code) {
                     case error.PERMISSION_DENIED:
-                        msg += 'доступ к геолокации запрещён. Разрешите в настройках браузера.';
+                        msg += "доступ к геолокации запрещён";
                         break;
                     case error.POSITION_UNAVAILABLE:
-                        msg += 'информация о местоположении недоступна.';
+                        msg += "местоположение недоступно";
                         break;
                     case error.TIMEOUT:
-                        msg += 'время запроса истекло.';
+                        msg += "превышено время ожидания";
                         break;
                     default:
-                        msg += 'неизвестная ошибка.';
+                        msg += "неизвестная ошибка";
                 }
                 statusEl.textContent = msg;
             },
-            {
-                enableHighAccuracy: true,
-                maximumAge: 5000,
-                timeout: 10000
-            }
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
     }
 
-    // ========== Остановка отслеживания ==========
-    function stopTracking() {
-        if (watchId !== null) {
-            navigator.geolocation.clearWatch(watchId);
-            watchId = null;
-            statusEl.textContent = '⏸ Отслеживание остановлено';
-        }
-    }
+    // ---------- Водитель ----------
+    function loadPassengers() {
+        const statusEl = document.getElementById("driverStatus");
+        const route = document.getElementById("driverBus").value.trim();
 
-    // ========== Активация пассажира ==========
-    function activatePassenger() {
-        const routeInput = document.getElementById('route');
-        currentRoute = routeInput.value.trim();
-
-        if (currentRoute === '') {
-            statusEl.textContent = '⚠ Введите номер маршрута';
+        if (!route) {
+            statusEl.textContent = "⚠️ Введите номер маршрута";
             return;
         }
 
-        if (myMarker === null) {
-            statusEl.textContent = '⚠ Сначала дождитесь определения местоположения';
-            return;
-        }
+        // Удаляем все старые метки
+        driverMap.geoObjects.removeAll();
 
-        myMarker.bindPopup(
-            `<b>🚶 Пассажир</b><br>Маршрут: ${currentRoute}`
-        ).openPopup();
-
-        statusEl.textContent = `🚶 Вы пассажир маршрута №${currentRoute}`;
+        // Здесь должно быть обращение к реальному источнику данных.
+        // Пока выводим информационное сообщение.
+        statusEl.textContent = `ℹ️ Для маршрута №${route} пока нет информации о пассажирах`;
     }
-
-    // ========== Старт ==========
-    startGeolocation();
 </script>
 
 </body>
